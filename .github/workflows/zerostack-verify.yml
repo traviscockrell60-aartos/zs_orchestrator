@@ -1,0 +1,60 @@
+name: ZeroStack v2.0 Verification & Compliance Gate
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+permissions:
+  contents: read
+jobs:
+  verify-orchestrator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo build --release
+      - name: Run 5-Stage End-to-End & Tamper-Detection Smoke Test
+        run: |
+          set -euo pipefail
+          S="$RUNNER_TEMP/zs_ci_smoke"
+          mkdir -p "$S/bin" ci_artifacts
+          BIN="$PWD/target/release/zs_orchestrator"
+          LEDGER="$S/zs_verified_ledger.jsonl"
+          WS="$S/verified_crate"
+          cat << 'MOCK' > "$S/bin/zerostack"
+          #!/usr/bin/env bash
+          P=""
+          while [[ $# -gt 0 ]]; do case "$1" in -p) P="$2"; shift 2 ;; *) shift ;; esac; done
+          if [[ "$P" == *"/prompt review-security"* ]]; then echo "0 issues found."; echo "VERDICT_APPROVED"
+          elif [[ "$P" == *"integration tests importing"* ]]; then printf '```rust\nuse zs_verified_crate::adder;\n#[test]\nfn rt_check() { assert_eq!(adder(2, 3), 5); }\n```\n'
+          elif [[ "$P" == *"/prompt plan"* ]]; then echo "pub fn adder(a: u64, b: u64) -> u64"
+          elif [[ "$P" == *"/prompt code"* ]]; then printf '```rust\npub fn adder(a: u64, b: u64) -> u64 { a.saturating_add(b) }\n#[cfg(test)]\nmod tests {\n  use super::*;\n  #[test]\n  fn unit_ok() { assert_eq!(adder(1, 2), 3); }\n}\n```\n'
+          fi
+MOCK
+          chmod +x "$S/bin/zerostack"
+          ZS_LEDGER_PATH="$LEDGER" "$BIN" --verify-ledger
+          PATH="$S/bin:$PATH" ZS_LEDGER_PATH="$LEDGER" "$BIN" -w "$WS" -n 2 -t "Implement saturating adder(a, b)"
+          ZS_LEDGER_PATH="$LEDGER" "$BIN" --verify-ledger
+          cp "$WS/zs_audit_bundle.json" "$LEDGER" ci_artifacts/
+          sed -i 's/"passed_tests":2/"passed_tests":99/' "$LEDGER"
+          if ZS_LEDGER_PATH="$LEDGER" "$BIN" --verify-ledger 2>/dev/null; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zerostack-v2-compliance-artifacts
+          path: ci_artifacts/
+  verify-docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: zerostack-orchestrator:ci-test
