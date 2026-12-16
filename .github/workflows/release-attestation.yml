@@ -1,0 +1,33 @@
+name: Release Binary & SLSA Provenance
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build-and-attest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Release Binary
+        run: cargo build --release
+      - name: Package Tarball
+        run: |
+          mkdir -p dist
+          cp target/release/zs_orchestrator dist/
+          tar -czf zs_orchestrator-linux-x86_64.tar.gz -C dist zs_orchestrator
+      - name: Generate SLSA Build Provenance Attestation
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: zs_orchestrator-linux-x86_64.tar.gz
+      - name: Upload Binary to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${GITHUB_REF_NAME}" zs_orchestrator-linux-x86_64.tar.gz --clobber

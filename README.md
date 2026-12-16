@@ -1,5 +1,7 @@
 # ZeroStack Orchestrator (`zs_orchestrator`)
 
+[![ZeroStack Verification Gate](https://github.com/traviscockrell60-aartos/zs_orchestrator/actions/workflows/zerostack-verify.yml/badge.svg)](https://github.com/traviscockrell60-aartos/zs_orchestrator/actions/workflows/zerostack-verify.yml)
+
 An asynchronous Rust autonomous code-synthesis, verification, and cryptographic receipt orchestrator built on **Tokio**, enforcing **`#![forbid(unsafe_code)]`**, automated `clippy` / `cargo test` validation loops, and append-only **SHA-256 ledger receipts** (`zs_verified_ledger.jsonl`).
 
 ---
